@@ -1,0 +1,21 @@
+# Datos del dataset (no redistribuir) y archivos pesados generados
+data/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.png
+*.jpg
+*.jpeg
+
+# Entornos virtuales y caché de Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Archivos de sistema / IDE
+.DS_Store
+.vscode/
