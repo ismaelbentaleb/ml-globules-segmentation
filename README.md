@@ -26,3 +26,18 @@ After this, we will have to evaluate how well the model works. To do so, we will
 4. **HERE, EACH OF US WILL TRAIN A MODEL THAT WE WILL DECIDE TODAY; WE WILL COMPARE THEM AGAINST EACH OTHER AND AGAINST AN EASY-TO-IMPLEMENT ALTERNATIVE SUCH AS DeepLabV3+ OR SegFormer**
 
 5. **Write an IEEE-format report and submit the code, annotations/masks, and documentation.**
+
+
+pasos segun el profesor negro
+
+- entender ls features
+- localizarlas en el cvat 
+- splits (lo tenemos) ppensar si renta mas balanzed or invalanced. 
+segmentacion (propone un encoder con Unet) extrae las features for us 
+-usar segformer (investigar) es un transformer for segmentation de nvidia  o SAM de facebook o med sam que es pa medical purposes 
+
+para segmentar la lesion de la piel usamos dermosegdift pa sacar la lesion de la piel 
+-el image size es importante bro aplicar lo que ya hemos dicho 
+center cropping or predding an d padding 
+
+- medsam dermosegdift and segformer must be applyed after the CVAT 
