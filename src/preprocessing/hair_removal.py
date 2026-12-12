@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 
-IMAGE_EXTENSIONS = s{".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
 def odd_kernel_size(value: int) -> int:
