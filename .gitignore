@@ -11,10 +11,14 @@ data/
 # Entornos virtuales y caché de Python
 .venv/
 venv/
+.venv-hair/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ipynb_checkpoints/
+
+# Modelos y herramientas descargados localmente
+.tools/
 
 # Archivos de sistema / IDE
 .DS_Store
