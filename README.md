@@ -105,3 +105,27 @@ Run all commands from the **repository root**:
 | U-Net (ResNet34) + Tversky | No | Yes | BCE+Tversky | 0.243 | 0.73 | `(0.60, 25)` | 0.246 | 0.73 |
 | U-Net (EfficientNet-B2) | No | Yes | BCE+Dice | 0.223 | 0.58 | `(0.45, 50)` | 0.226 | 0.58 |
 | DeepLabV3+ (ResNet34) | No | Yes | BCE+Dice | 0.230 | 0.73 | `(0.40, 0)` | 0.226 | 0.73 |
+
+## Simple Baseline (Colab notebook)
+
+`notebooks/baseline_unet_colab_refactored.ipynb` trains a simple reference model:
+U-Net with a pretrained ResNet18 encoder, 256x256 letterbox input, BCE + Dice loss,
+Adam (lr 3e-4), 20 epochs. The best epoch is chosen on validation Dice; the test
+split is evaluated once at the end. The data pipeline and metrics are in
+`notebooks/globule_utils.py`, which must sit next to the notebook (or in
+`MyDrive/ML_Project` on Colab).
+
+Experiments are selected with two switches in the config cell
+(`USE_HAIRLESS`, `USE_UNIFIED_MASKS`). Weights, `metrics.json` and the predicted
+masks are saved in `results/<experiment name>/`.
+
+Expected data layout (not included in the repository):
+`data/raw/student_dermoscopy_segmentation_dataset_v1/images`, `data/splits`,
+`data/masks`, `data/masks_unified` (and `data/hairless_ds` for hair-removed images).
+
+| Configuration | Val Dice | Test Dice |
+| :--- | :---: | :---: |
+| U-Net (ResNet18), 256 px, raw images, unified masks | 0.227 | 0.257 |
+
+Single run on 23 positive test images: results vary by about 0.05 Dice between
+reruns.
