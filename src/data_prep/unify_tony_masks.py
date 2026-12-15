@@ -8,9 +8,11 @@ It never touches the original masks. It writes a COMPLETE copy of the masks fold
 - masks of images that appear in Tony's CVAT XML  -> merged into regions
 - every other mask (Isma, Alice, negatives)        -> copied unchanged
 
-Usage (from src/data_prep, same folder as cvat_to_masks.py):
-    python unify_tony_masks.py --annotations-xml ..\\..\\anotations\\annotations_tony.xml ^
-        --masks-dir data\\masks --out-dir data\\masks_unified
+Usage (from repo root):
+    python src/data_prep/unify_tony_masks.py \
+        --annotations-xml annotations/annotations_tony.xml \
+        --masks-dir data/masks \
+        --out-dir data/masks_unified
 """
 import argparse
 import shutil

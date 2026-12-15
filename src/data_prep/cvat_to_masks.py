@@ -18,11 +18,11 @@ Negative images (is_positive_globules == 0) are NOT handled here: their empty
 masks are created by the separate script that already exists.
 
 Run it from the repo root, for example:
-    python cvat_to_masks.py \
-        --annotations-dir data/annotations \
+    python src/data_prep/cvat_to_masks.py \
+        --annotations-dir annotations \
         --splits-dir data/splits \
         --masks-dir data/masks \
-        --manifest "<dataset>/metadata/student_manifest.csv"
+        --manifest data/raw/student_dermoscopy_segmentation_dataset_v1/metadata/student_manifest.csv
 
 Assumptions
 -----------

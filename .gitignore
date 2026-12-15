@@ -1,14 +1,18 @@
-# Datos del dataset (no redistribuir) y archivos pesados generados
+# Dataset, generated masks/results, and heavy binaries (never commit to git)
 data/
-*.pth
+results/
 *.pt
+*.pth
 *.ckpt
 *.onnx
+*.h5
+*.zip
+*.docx
 *.png
 *.jpg
 *.jpeg
 
-# Entornos virtuales y caché de Python
+# Python environments and caches
 .venv/
 venv/
 .venv-hair/
@@ -17,9 +21,9 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Modelos y herramientas descargados localmente
+# Local third-party tools
 .tools/
 
-# Archivos de sistema / IDE
+# IDE / OS metadata
 .DS_Store
 .vscode/

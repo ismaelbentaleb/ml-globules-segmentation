@@ -1,62 +1,73 @@
-"""
-Cuenta todas las imágenes en `data/positive_images/{train,val,test}` y las
-reparte equitativamente entre ISMA, LICEA y TONY copiándolas en:
-  data/positive_images/mask/<PERSONA>/
-También guarda un CSV de asignación para tener trazabilidad del split original.
-"""
+"""Distribute positive images evenly across team annotators and log split provenance."""
 
-from pathlib import Path
+from __future__ import annotations
+
+import argparse
 import random
 import shutil
+from pathlib import Path
+
 import pandas as pd
 
-POS_DIR = Path("data/positive_images")
-OUT_BASE = POS_DIR / "mask"
-PEOPLE = ["ISMA", "LICEA", "TONY"]
-SPLITS = ["train", "val", "test"]
+DEFAULT_POS_DIR = Path("data/positive_images")
+DEFAULT_PEOPLE = ["ISMA", "LICEA", "TONY"]
+SPLITS = ("train", "val", "test")
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG"}
 SEED = 42
 
 
-def collect_images(pos_dir: Path, splits: list[str]) -> list[dict]:
-    """Recoge todas las imágenes válidas de las carpetas de splits indicadas."""
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pos-dir", type=Path, default=DEFAULT_POS_DIR)
+    parser.add_argument("--out-dir", type=Path, default=None, help="Defaults to <pos-dir>/mask")
+    parser.add_argument("--people", nargs="+", default=DEFAULT_PEOPLE)
+    parser.add_argument("--seed", type=int, default=SEED)
+    return parser.parse_args()
+
+
+def collect_images(pos_dir: Path, splits: tuple[str, ...]) -> list[dict]:
+    """Collect all valid images from ``pos_dir / <split>``."""
     records = []
     for split_name in splits:
         split_dir = pos_dir / split_name
         if not split_dir.is_dir():
             continue
-        for p in sorted(split_dir.iterdir()):
-            if p.is_file() and p.suffix in IMG_EXTS:
-                records.append({
-                    "image_id": p.stem,
-                    "filename": p.name,
-                    "source_split": split_name,
-                    "src_path": str(p),
-                })
+        for path in sorted(split_dir.iterdir()):
+            if path.is_file() and path.suffix in IMG_EXTS:
+                records.append(
+                    {
+                        "image_id": path.stem,
+                        "filename": path.name,
+                        "source_split": split_name,
+                        "src_path": str(path),
+                    }
+                )
     return records
 
 
 def main() -> None:
-    """Reparte las imágenes de forma equilibrada entre ISMA, LICEA y TONY."""
-    records = collect_images(POS_DIR, SPLITS)
-    if not records:
-        raise FileNotFoundError(f"No se encontraron imágenes en {POS_DIR}")
+    args = parse_args()
+    out_base = args.out_dir or (args.pos_dir / "mask")
 
-    rng = random.Random(SEED)
+    records = collect_images(args.pos_dir, SPLITS)
+    if not records:
+        raise FileNotFoundError(f"No images found in {args.pos_dir}")
+
+    rng = random.Random(args.seed)
     shuffled = records.copy()
     rng.shuffle(shuffled)
 
-    # Reparto round-robin para que la diferencia entre personas sea como mucho de 1 imagen
-    assignments = {person: [] for person in PEOPLE}
+    # Round-robin assignment ensures counts differ by at most 1 image per annotator.
+    assignments = {person: [] for person in args.people}
     for idx, rec in enumerate(shuffled):
-        person = PEOPLE[idx % len(PEOPLE)]
+        person = args.people[idx % len(args.people)]
         rec_copy = dict(rec)
         rec_copy["assignee"] = person
         assignments[person].append(rec_copy)
 
     all_rows = []
-    for person in PEOPLE:
-        person_dir = OUT_BASE / person
+    for person in args.people:
+        person_dir = out_base / person
         person_dir.mkdir(parents=True, exist_ok=True)
         for rec in assignments[person]:
             src = Path(rec["src_path"])
@@ -65,21 +76,18 @@ def main() -> None:
             rec["assigned_path"] = str(dst)
             all_rows.append(rec)
 
-    log_csv = OUT_BASE / "cvat_assignments.csv"
+    log_csv = out_base / "cvat_assignments.csv"
     pd.DataFrame(all_rows).drop(columns=["src_path"]).to_csv(log_csv, index=False)
 
-    print(f"[OK] Total de imágenes contadas y repartidas: {len(records)}")
-    for person in PEOPLE:
+    print(f"[OK] Total images distributed: {len(records)}")
+    for person in args.people:
         n_imgs = len(assignments[person])
-        by_split = {
-            s: sum(1 for r in assignments[person] if r["source_split"] == s)
-            for s in SPLITS
-        }
+        by_split = {s: sum(1 for r in assignments[person] if r["source_split"] == s) for s in SPLITS}
         print(
-            f"  - {person:5s}: {n_imgs:3d} imágenes -> {OUT_BASE / person} "
+            f"  - {person:5s}: {n_imgs:3d} images -> {out_base / person} "
             f"(train={by_split['train']}, val={by_split['val']}, test={by_split['test']})"
         )
-    print(f"[OK] Registro guardado en {log_csv}")
+    print(f"[OK] Assignment log saved to {log_csv}")
 
 
 if __name__ == "__main__":

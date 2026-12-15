@@ -1,43 +1,107 @@
-**SELECTED FEATURE: B - GLOBULES**
+# Dermoscopic Globule Segmentation
 
-We need to teach a neural network to locate where the globules are inside a skin image.
+Binary semantic segmentation pipeline for detecting melanocytic **globules** in dermoscopy images, developed for the Machine Learning project at **Universitat de Girona** (Ismael Bentaleb, Antonio Sandoval, Alice Matranga).
 
-In the images provided to us, it already states whether there are globules or not (they are labeled at the image level), but it does not tell us in which pixels they are located.
+## Overview
 
-**WHAT WE HAVE TO DO:** Manually mark where the globules are in the images (label/annotate them in CVAT).
+- **Task**: Pixel-level binary segmentation (`globule` vs. `background`) from manual CVAT polygon annotations across a balanced, group-stratified subset of **326 images** (155 positive, 171 negative; 229 train / 48 val / 49 test).
+- **Annotation unification**: Morphological closing (`6%` of the longest image side) aligns single-dot annotations with region-level annotations (`unify_tony_masks.py`).
+- **Preprocessing & ablation**: Aspect-preserving letterbox resize (`512x512`), hair-removal comparison (classical black-hat baseline vs. DermoHairNet + Telea inpainting), and luminance-only **CLAHE** on the CIELAB `L*` channel (`clipLimit=2.0`, `8x8` tiles).
+- **Models & losses**: U-Net (`resnet34`, `efficientnet-b2`) and DeepLabV3+ (`resnet34`) via `segmentation_models_pytorch`, comparing `0.5 BCE + 0.5 Dice` against `0.3 BCE + 0.7 Tversky (alpha=0.7, beta=0.3)`, plus validation-calibrated post-processing (threshold `tau` and minimum connected-component area `A_min`).
 
-Once we have all the images marked, we will have to train a segmentation model (**TO BE CHOSEN**) that returns the image with a mask over the globules. In other words, it must detect whether or not there are globules and also indicate where they are (which is why we need to feed it the manually segmented data).
+## Repository Structure
 
-After this, we will have to evaluate how well the model works. To do so, we will need to compute the evaluation metrics, and we will also have to compare it with other models. That is why I propose **EACH OF US TRAINS ONE MODEL**. I have three proposals, but I prefer that each person chooses one so we can compare them.
+```text
+ml-globules-segmentation/
+├── annotations/                     # CVAT v1.1 XML exports & hair pilot CSV
+│   ├── annotations_alice.xml
+│   ├── annotations_isma.xml
+│   ├── annotations_tony.xml
+│   └── hair_pilot/
+│       └── hair_interference.csv
+├── notebooks/
+│   └── globule_segmentation_experiments.ipynb   # Colab/local benchmark notebook
+├── src/
+│   ├── utils.py                     # Shared image lookup and seeding helpers
+│   ├── data_prep/
+│   │   ├── split_dataset.py         # Group-aware balanced train/val/test splits
+│   │   ├── extract_positive_images.py
+│   │   ├── assign_cvat_batches.py
+│   │   ├── make_empty_masks.py      # All-zero masks for negative images
+│   │   ├── cvat_to_masks.py         # CVAT XML polygons -> binary PNG masks
+│   │   └── unify_tony_masks.py      # Morphological closing for style unification
+│   ├── preprocessing/
+│   │   ├── hair_removal.py          # Classical black-hat + Telea baseline
+│   │   ├── dermohairnet_batch.py    # Learned DermoHairNet + Telea pipeline
+│   │   └── evaluate_hair_masks.py   # Hair-mask Precision / Recall / IoU / Dice
+│   └── modeling/
+│       ├── dataset.py               # Letterbox, L*-CLAHE, Albumentations, Dataset
+│       ├── models.py                # U-Net and DeepLabV3+ builders
+│       ├── losses.py                # BCE+Dice and BCE+Tversky
+│       ├── metrics.py               # Dice, IoU, negative FP rate, PP calibration
+│       └── train_benchmark.py       # Reproducible Phase 2 benchmark CLI
+├── STATEMENT/                       # Course project statement & references
+├── requirements.txt
+└── .gitignore
+```
 
-1. **WE MUST SPLIT THE DATA:**
-   We are given ~3,500 images. From among them, we have to take only those that have `globules_regular` or `globules_irregular` set to `1`.
-   From all the ones that have one of those two features set to `1`, we have to select them and, **TAKING INTO ACCOUNT THE `SPLIT_GROUP_ID`**, divide them into train and test:
-   * **20 pilot:** to unify criteria and fix inconsistencies.
-   * **120 train and validation**
-   * **30 test** (these must also be annotated to obtain the ground truth, but must never be used for training or model tuning).
+## Setup
 
-2. **CONVERT CVAT ANNOTATIONS TO MASKS FOR TRAINING**
+Install dependencies from the repository root:
 
-3. **ONCE LABELED, WE MUST PREPROCESS AND TRANSFORM THE DATA:**
-   * **PREPROCESS:** Adjust the size of the images and their masks.
-   * **TRANSFORM:** From the data we have, we need to generate more images to properly feed the neural network—we need augmented, cropped, resized, rotated, contrast-adjusted, color-adjusted images, etc. **THERE ARE PYTHON LIBRARIES THAT DO THIS QUITE WELL.**
+```bash
+pip install -r requirements.txt
+```
 
-4. **HERE, EACH OF US WILL TRAIN A MODEL THAT WE WILL DECIDE TODAY; WE WILL COMPARE THEM AGAINST EACH OTHER AND AGAINST AN EASY-TO-IMPLEMENT ALTERNATIVE SUCH AS DeepLabV3+ OR SegFormer**
+Place the raw dataset under `data/raw/student_dermoscopy_segmentation_dataset_v1/` (ignored by git).
 
-5. **Write an IEEE-format report and submit the code, annotations/masks, and documentation.**
+## Reproducing the Pipeline
 
+Run all commands from the **repository root**:
 
-pasos segun el profesor negro
+1. **Create group-aware stratified splits** (`data/splits/{train,val,test}.csv`):
+   ```bash
+   python src/data_prep/split_dataset.py
+   ```
+2. **Generate empty masks for negative images**:
+   ```bash
+   python src/data_prep/make_empty_masks.py
+   ```
+3. **Convert CVAT polygon annotations to binary masks**:
+   ```bash
+   python src/data_prep/cvat_to_masks.py \
+       --annotations-dir annotations \
+       --splits-dir data/splits \
+       --masks-dir data/masks \
+       --manifest data/raw/student_dermoscopy_segmentation_dataset_v1/metadata/student_manifest.csv
+   ```
+4. **Unify annotation granularity via morphological closing**:
+   ```bash
+   python src/data_prep/unify_tony_masks.py \
+       --annotations-xml annotations/annotations_tony.xml \
+       --masks-dir data/masks \
+       --out-dir data/masks_unified
+   ```
+5. **(Optional) Hair removal ablation**:
+   ```bash
+   python src/preprocessing/hair_removal.py \
+       --input-dir data/raw/student_dermoscopy_segmentation_dataset_v1/images \
+       --output-dir data/processed_hairless \
+       --hair-mask-dir data/hair_masks
+   ```
+6. **Run the Phase 2 benchmark & calibration** (or use `notebooks/globule_segmentation_experiments.ipynb` on Colab):
+   ```bash
+   python src/modeling/train_benchmark.py
+   ```
 
-- entender ls features
-- localizarlas en el cvat 
-- splits (lo tenemos) ppensar si renta mas balanzed or invalanced. 
-segmentacion (propone un encoder con Unet) extrae las features for us 
--usar segformer (investigar) es un transformer for segmentation de nvidia  o SAM de facebook o med sam que es pa medical purposes 
+## Main Results (Held-out Test Set, 512x512)
 
-para segmentar la lesion de la piel usamos dermosegdift pa sacar la lesion de la piel 
--el image size es importante bro aplicar lo que ya hemos dicho 
-center cropping or predding an d padding 
-
-- medsam dermosegdift and segformer must be applyed after the CVAT 
+| Configuration | Hairless | CLAHE (`L*`) | Loss | Test Dice (`tau=0.5`) | Test FP (`tau=0.5`) | Calibrated `(tau, A_min)` | Final Test Dice | Final Test FP |
+| :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| U-Net (ResNet34) Baseline | No | No | BCE+Dice | 0.239 | 0.58 | `(0.35, 50)` | 0.246 | 0.58 |
+| **U-Net (ResNet34) + CLAHE** | **No** | **Yes** | **BCE+Dice** | **0.265** | **0.42** | **`(0.70, 50)`** | **0.274** | **0.42** |
+| U-Net (ResNet34) + Hairless | Yes | No | BCE+Dice | 0.203 | 0.69 | `(0.35, 25)` | 0.199 | 0.73 |
+| U-Net (ResNet34) + Hairless + CLAHE | Yes | Yes | BCE+Dice | 0.197 | 0.81 | `(0.40, 50)` | 0.210 | 0.88 |
+| U-Net (ResNet34) + Tversky | No | Yes | BCE+Tversky | 0.243 | 0.73 | `(0.60, 25)` | 0.246 | 0.73 |
+| U-Net (EfficientNet-B2) | No | Yes | BCE+Dice | 0.223 | 0.58 | `(0.45, 50)` | 0.226 | 0.58 |
+| DeepLabV3+ (ResNet34) | No | Yes | BCE+Dice | 0.230 | 0.73 | `(0.40, 0)` | 0.226 | 0.73 |

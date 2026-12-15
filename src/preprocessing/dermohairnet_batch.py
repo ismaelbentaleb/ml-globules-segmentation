@@ -1,15 +1,16 @@
 """Automatic hair-mask prediction and inpainting with DermoHairNet.
 
 The bundled DermoHairNet checkpoint was trained on grayscale 512x512 inputs.
-This script reproduces that preprocessing, loads the model once, restores
+This script reproduces that preprocessing, runs batched prediction, restores
 each predicted mask to the original image size, optionally dilates it, and
-inpaints only the image. Globule masks are never read or changed.
+inpaints only the RGB image. Globule masks are never read or changed.
 
-Run on the 20 pilot images:
+Example (from repo root):
     python src/preprocessing/dermohairnet_batch.py \
-        --input-dir ../student_dermoscopy_segmentation_dataset_v1/images \
-        --ids-csv src/data_prep/data/splits/pilot_from_train.csv \
+        --input-dir data/raw/student_dermoscopy_segmentation_dataset_v1/images \
+        --ids-csv data/splits/pilot_from_train.csv \
         --model .tools/DermoHairNet-main/unet_512.h5 \
+        --architecture .tools/DermoHairNet-main/segmentation.py \
         --output-dir data/hair_auto/pilot
 """
 
@@ -24,13 +25,12 @@ import cv2
 import numpy as np
 from keras.utils import normalize
 
-
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 MODEL_SIZE = 512
 
 
 def load_ids(ids_csv: Path | None) -> set[str] | None:
-    """Load image IDs from pilot_from_train.csv or return None for all images."""
+    """Load image IDs from a split CSV or return None to process all images."""
     if ids_csv is None:
         return None
 
@@ -42,6 +42,7 @@ def load_ids(ids_csv: Path | None) -> set[str] | None:
 
 
 def find_images(input_dir: Path, ids: set[str] | None) -> list[Path]:
+    """Find supported image files under ``input_dir``, optionally filtered by stem."""
     paths = sorted(
         path for path in input_dir.rglob("*")
         if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
@@ -51,18 +52,20 @@ def find_images(input_dir: Path, ids: set[str] | None) -> list[Path]:
     return [path for path in paths if path.stem in ids]
 
 
-def predict_mask(model, image_bgr: np.ndarray, dilation: int) -> np.ndarray:
-    """Predict a binary full-resolution hair mask using DermoHairNet."""
+def preprocess_for_model(image_bgr: np.ndarray) -> np.ndarray:
+    """Convert BGR image to normalized 512x512 grayscale tensor ``(1, 512, 512, 1)``."""
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     gray_512 = cv2.resize(gray, (MODEL_SIZE, MODEL_SIZE), interpolation=cv2.INTER_AREA)
     model_input = np.expand_dims(gray_512, axis=(0, 3))
-    model_input = normalize(model_input, axis=1)
+    return normalize(model_input, axis=1)
 
-    prediction = model.predict(model_input, verbose=0)
-    mask_512 = np.argmax(prediction, axis=3)[0].astype(np.uint8)
+
+def postprocess_mask(prediction: np.ndarray, target_shape: tuple[int, int], dilation: int) -> np.ndarray:
+    """Resize predicted 512x512 class logits to ``(height, width)`` binary 0/255 mask."""
+    mask_512 = np.argmax(prediction, axis=2).astype(np.uint8)
     mask = cv2.resize(
         mask_512,
-        (image_bgr.shape[1], image_bgr.shape[0]),
+        (target_shape[1], target_shape[0]),
         interpolation=cv2.INTER_NEAREST,
     )
     mask = np.where(mask > 0, 255, 0).astype(np.uint8)
@@ -74,6 +77,7 @@ def predict_mask(model, image_bgr: np.ndarray, dilation: int) -> np.ndarray:
 
 
 def save_overlay(image_bgr: np.ndarray, mask: np.ndarray, path: Path) -> None:
+    """Save a red semi-transparent hair overlay preview."""
     overlay = image_bgr.copy()
     overlay[mask > 0] = (0, 0, 255)
     result = cv2.addWeighted(image_bgr, 0.65, overlay, 0.35, 0)
@@ -140,19 +144,15 @@ def main() -> None:
     for directory in (masks_dir, hairless_dir, overlays_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
-    valid_paths = []
-    images = []
-    model_inputs = []
+    valid_paths: list[Path] = []
+    images: list[np.ndarray] = []
+    model_inputs: list[np.ndarray] = []
     for image_path in image_paths:
         image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
         if image is None:
             print(f"[WARN] Cannot read {image_path}")
             continue
-
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        gray_512 = cv2.resize(gray, (MODEL_SIZE, MODEL_SIZE), interpolation=cv2.INTER_AREA)
-        model_input = np.expand_dims(gray_512, axis=(0, 3))
-        model_inputs.append(normalize(model_input, axis=1))
+        model_inputs.append(preprocess_for_model(image))
         valid_paths.append(image_path)
         images.append(image)
 
@@ -167,17 +167,7 @@ def main() -> None:
     for index, (image_path, image, prediction) in enumerate(
         zip(valid_paths, images, predictions), start=1
     ):
-        mask_512 = np.argmax(prediction, axis=2).astype(np.uint8)
-        mask = cv2.resize(
-            mask_512,
-            (image.shape[1], image.shape[0]),
-            interpolation=cv2.INTER_NEAREST,
-        )
-        mask = np.where(mask > 0, 255, 0).astype(np.uint8)
-        if args.dilation > 0:
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-            mask = cv2.dilate(mask, kernel, iterations=args.dilation)
-
+        mask = postprocess_mask(prediction, image.shape[:2], args.dilation)
         hairless = cv2.inpaint(image, mask, float(args.inpaint_radius), cv2.INPAINT_TELEA)
         stem = image_path.stem
 

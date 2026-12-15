@@ -1,19 +1,31 @@
-"""
-Copia las imágenes con glóbulos (is_positive_globules == 1) desde el dataset
-original a carpetas organizadas por partición en `data/positive_images/<split>/`
-para facilitar la revisión visual conjunta del equipo.
-"""
+"""Copy positive globule images (is_positive_globules == 1) per split for CVAT annotation."""
 
-from pathlib import Path
+from __future__ import annotations
+
+import argparse
 import shutil
+import sys
+from pathlib import Path
+
 import pandas as pd
 
-from make_empty_masks import find_image_path
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-DATASET_DIR = Path("data/raw/student_dermoscopy_segmentation_dataset_v1")
-SPLITS_DIR = Path("data/splits")
-OUT_DIR = Path("data/positive_images")
-SPLITS = ["train", "val", "test"]
+from src.utils import find_image_path
+
+DEFAULT_DATASET_DIR = Path("data/raw/student_dermoscopy_segmentation_dataset_v1")
+DEFAULT_SPLITS_DIR = Path("data/splits")
+DEFAULT_OUT_DIR = Path("data/positive_images")
+SPLITS = ("train", "val", "test")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-dir", type=Path, default=DEFAULT_DATASET_DIR)
+    parser.add_argument("--splits-dir", type=Path, default=DEFAULT_SPLITS_DIR)
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    return parser.parse_args()
 
 
 def extract_positives_for_split(
@@ -22,13 +34,13 @@ def extract_positives_for_split(
     dataset_dir: Path,
     out_dir: Path,
 ) -> int:
-    """Copia las imágenes positivas de un split concreto a su subcarpeta."""
+    """Copy positive images from ``split_name`` into ``out_dir / split_name``."""
     split_csv = splits_dir / f"{split_name}.csv"
     if not split_csv.is_file():
-        raise FileNotFoundError(f"No se encontró el archivo {split_csv}")
+        raise FileNotFoundError(f"Split CSV not found: {split_csv}")
 
     df = pd.read_csv(split_csv)
-    pos_df = df[df["is_positive_globules"] == 1].copy()
+    pos_df = df[df["is_positive_globules"] == 1]
 
     split_out_dir = out_dir / split_name
     split_out_dir.mkdir(parents=True, exist_ok=True)
@@ -36,21 +48,20 @@ def extract_positives_for_split(
     copied = 0
     for _, row in pos_df.iterrows():
         src_path = find_image_path(row, dataset_dir)
-        dst_path = split_out_dir / src_path.name
-        shutil.copy2(src_path, dst_path)
+        shutil.copy2(src_path, split_out_dir / src_path.name)
         copied += 1
 
-    print(f"[{split_name:5s}] {copied:3d} imágenes positivas copiadas -> {split_out_dir}")
+    print(f"[{split_name:5s}] {copied:3d} positive images copied -> {split_out_dir}")
     return copied
 
 
 def main() -> None:
-    """Ejecuta la extracción de imágenes positivas para train, val y test."""
-    total = 0
-    for split_name in SPLITS:
-        total += extract_positives_for_split(split_name, SPLITS_DIR, DATASET_DIR, OUT_DIR)
-
-    print(f"[OK] Total de imágenes positivas separadas: {total}")
+    args = parse_args()
+    total = sum(
+        extract_positives_for_split(split_name, args.splits_dir, args.dataset_dir, args.out_dir)
+        for split_name in SPLITS
+    )
+    print(f"[OK] Total positive images extracted: {total}")
 
 
 if __name__ == "__main__":
